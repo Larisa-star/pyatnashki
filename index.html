@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Пятнашки • Платок</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; }
+  body { font-family:-apple-system,"Segoe UI",Roboto,sans-serif; display:flex; align-items:center; justify-content:center; background:#5a6b52; overflow:hidden; }
+  :root{
+    --cream:#eef0e2; --beige:#c9b79a; --sage:#8fa080; --sage-d:#4f5c46; --ink:#3d4636;
+  }
+  .app{
+    position:relative; width:min(96vw,170.6vh); height:min(54vw,96vh);
+    overflow:hidden; box-shadow:0 20px 60px rgba(0,0,0,.5);
+    background:#eef0e2;
+  }
+  /* Четыре угла из одной картинки, зеркально симметрично от центра */
+  .q{ position:absolute; width:50%; height:50%; background-image:url('ugol.jpg');
+      background-size:100% 100%; background-repeat:no-repeat; }
+  .q.tl{ top:0; left:0; transform:scaleX(1)  scaleY(1);  transform-origin:top left; }
+  .q.tr{ top:0; right:0; transform:scaleX(-1) scaleY(1);  transform-origin:top right; }
+  .q.bl{ bottom:0; left:0; transform:scaleX(1)  scaleY(-1); transform-origin:bottom left; }
+  .q.br{ bottom:0; right:0; transform:scaleX(-1) scaleY(-1); transform-origin:bottom right; }
+
+  /* UI по углам */
+  .ui{ position:absolute; z-index:5; display:flex; flex-direction:column; gap:.7vh; }
+  .ui.tl{ top:3vh; left:2.5vw; align-items:flex-start; }
+  .ui.tr{ top:3vh; right:2.5vw; align-items:flex-end; }
+  .ui.bl{ bottom:3vh; left:2.5vw; align-items:flex-start; }
+  .ui.br{ bottom:3vh; right:2.5vw; align-items:flex-end; }
+  h1{ font-size:2.7vh; color:var(--sage-d); text-shadow:0 1px 2px var(--cream); }
+  .stat{ background:rgba(238,240,226,.9); border:2px solid var(--sage-d); border-radius:9px; padding:.6vh 1.1vh; font-weight:700; font-size:1.7vh; color:#555; }
+  .stat b{ color:var(--sage-d); }
+  button,select{ font-size:1.7vh; font-weight:700; padding:.9vh 1.3vh; border:2px solid var(--sage-d); border-radius:9px; cursor:pointer; background:var(--cream); color:var(--sage-d); transition:transform .1s, background .2s; }
+  button:hover{ transform:translateY(-2px); background:var(--beige); }
+
+  /* Игровое поле-медальон по центру */
+  #board{ position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:3;
+    display:grid; gap:1vh; padding:1.5vh; border-radius:10px;
+    background:rgba(238,240,226,.82);
+    border:4px solid var(--sage-d); box-shadow: inset 0 0 0 3px var(--beige), 0 8px 24px rgba(0,0,0,.35); }
+  .tile{ position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:var(--cream); border-radius:8px; cursor:pointer; user-select:none;
+    border:2px solid var(--sage-d); box-shadow:0 3px 6px rgba(0,0,0,.25); transition:transform .1s, box-shadow .1s; overflow:hidden; }
+  .tile:hover{ transform:scale(1.04); }
+  .tile svg{ width:55%; height:55%; }
+  .tile .num{ font-size:2.2vh; font-weight:800; color:#777; line-height:1; margin-top:.3vh; }
+  .tile.correct{ box-shadow:0 0 0 3px var(--sage), 0 3px 6px rgba(0,0,0,.2); }
+  .tile.empty{ background:transparent; border:2px dashed rgba(79,92,70,.4); box-shadow:none; cursor:default; }
+  .tile.empty svg,.tile.empty .num{ display:none; }
+
+  #win{ position:absolute; inset:0; z-index:9; display:none; align-items:center; justify-content:center; flex-direction:column; background:rgba(61,70,54,.7); color:#fff; text-align:center; }
+  #win.show{ display:flex; }
+  #win h2{ font-size:5vh; text-shadow:0 2px 8px #000; }
+  #win p{ font-size:2.4vh; margin:1.5vh 0; }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="q tl"></div><div class="q tr"></div>
+  <div class="q bl"></div><div class="q br"></div>
+
+  <div class="ui tl"><h1>🧣 Пятнашки</h1></div>
+  <div class="ui tr">
+    <div class="stat">Ходы: <b id="moves">0</b></div>
+    <div class="stat">Время: <b id="time">0:00</b></div>
+    <div class="stat">Рекорд: <b id="best">—</b></div>
+  </div>
+  <div class="ui bl">
+    <select id="size"><option value="3">3 × 3</option><option value="4" selected>4 × 4</option><option value="5">5 × 5</option></select>
+    <button id="shuffle">Перемешать</button>
+  </div>
+  <div class="ui br"><button id="mute">🔊 Звук: вкл</button></div>
+
+  <div id="board"></div>
+  <div id="win"><h2>🎉 Победа!</h2><p id="win-text"></p><button id="again">Играть ещё</button></div>
+</div>
+<script>
+let AC=null,muted=false;
+function ac(){ if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)(); return AC; }
+function beep(f,d=0.12,t='sine',v=0.25){ if(muted)return; const c=ac(),o=c.createOscillator(),g=c.createGain(); o.type=t; o.frequency.value=f; o.connect(g); g.connect(c.destination); const n=c.currentTime; g.gain.setValueAtTime(0,n); g.gain.linearRampToValueAtTime(v,n+0.01); g.gain.exponentialRampToValueAtTime(0.0001,n+d); o.start(n); o.stop(n+d); }
+const SFX={0:()=>{beep(523,.15,'triangle');setTimeout(()=>beep(784,.2,'triangle'),120);},1:()=>beep(440,.08,'square',.18),2:()=>{[523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,.25,'triangle',.3),i*130));},3:()=>beep(660,.12,'sine',.22),4:()=>{beep(880,.1,'triangle');setTimeout(()=>beep(1175,.15,'triangle'),100);}};
+const PALETTE=[['#e63946','#f1a0a8'],['#ff7b00','#ffcd94'],['#ffd60a','#fff3b0'],['#38b000','#a7e8a0'],['#00b4d8','#a0e6f5'],['#0077b6','#a0c8f0'],['#3a0ca3','#c0b0f0'],['#7209b7','#e0b0f0'],['#b5179e','#f0a0e0'],['#f72585','#f9a0c8'],['#06d6a0','#a0f0d8'],['#118ab2','#a0d8ec'],['#ef476f','#f9b0c4'],['#8338ec','#c8b0f5'],['#ff006e','#ffa0c8'],['#02c39a','#a0ecd8'],['#fb5607','#ffc0a0'],['#7b2cbf','#d0b0f0'],['#3d5a80','#b0c4de'],['#e07a5f','#f0c0b0'],['#81b29a','#c0e0d0'],['#c9184a','#f0a0b8'],['#3c096c','#c8a0f0'],['#0096c7','#a0d8ec']];
+const SHAPES=[(a,b)=>`<circle cx="50" cy="50" r="34" fill="${b}"/><circle cx="50" cy="50" r="20" fill="${a}"/>`,(a,b)=>`<rect x="18" y="18" width="64" height="64" rx="10" fill="${b}"/><rect x="34" y="34" width="32" height="32" rx="6" fill="${a}"/>`,(a,b)=>`<polygon points="50,14 86,86 14,86" fill="${b}"/><polygon points="50,38 70,78 30,78" fill="${a}"/>`,(a,b)=>`<polygon points="50,12 61,40 90,40 66,58 76,88 50,70 24,88 34,58 10,40 39,40" fill="${b}"/><circle cx="50" cy="52" r="12" fill="${a}"/>`,(a,b)=>`<path d="M50 84 C10 54 22 20 50 38 C78 20 90 54 50 84Z" fill="${b}"/><path d="M50 70 C32 54 38 38 50 48 C62 38 68 54 50 70Z" fill="${a}"/>`,(a,b)=>`<polygon points="50,12 84,32 84,68 50,88 16,68 16,32" fill="${b}"/><polygon points="50,30 68,40 68,60 50,70 32,60 32,40" fill="${a}"/>`,(a,b)=>`<g fill="${b}"><ellipse cx="50" cy="26" rx="12" ry="18"/><ellipse cx="50" cy="74" rx="12" ry="18"/><ellipse cx="26" cy="50" rx="18" ry="12"/><ellipse cx="74" cy="50" rx="18" ry="12"/></g><circle cx="50" cy="50" r="12" fill="${a}"/>`,(a,b)=>`<polygon points="50,14 88,50 50,86 12,50" fill="${b}"/><polygon points="50,32 70,50 50,68 30,50" fill="${a}"/>`];
+function iconSVG(n){ const [a,b]=PALETTE[(n-1)%PALETTE.length]; return `<svg viewBox="0 0 100 100">${SHAPES[(n-1)%SHAPES.length](a,b)}</svg>`; }
+const boardEl=document.getElementById('board'),movesEl=document.getElementById('moves'),timeEl=document.getElementById('time'),bestEl=document.getElementById('best'),sizeSel=document.getElementById('size'),winEl=document.getElementById('win'),winText=document.getElementById('win-text');
+let N=4,tiles=[],moves=0,timer=null,seconds=0,started=false,quarterDone={};
+function bestKey(){return 'pyat_best_'+N;}
+function showBest(){const b=localStorage.getItem(bestKey());bestEl.textContent=b?b+' ход.':'—';}
+function init(playSound){
+  N=parseInt(sizeSel.value);
+  tiles=[...Array(N*N).keys()].map(i=>(i+1)%(N*N));
+  do{shuffle();}while(!isSolvable()||isSolved());
+  moves=0;seconds=0;started=false;quarterDone={};
+  movesEl.textContent=0;timeEl.textContent='0:00';
+  clearInterval(timer);timer=null;
+  winEl.classList.remove('show');
+  showBest();render();
+  if(playSound)SFX[0]();
+}
+function shuffle(){for(let i=tiles.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[tiles[i],tiles[j]]=[tiles[j],tiles[i]];}}
+function isSolvable(){const arr=tiles.filter(x=>x);let inv=0;for(let i=0;i<arr.length;i++)for(let j=i+1;j<arr.length;j++)if(arr[i]>arr[j])inv++;if(N%2===1)return inv%2===0;const row=N-Math.floor(tiles.indexOf(0)/N);return (row%2===0)===(inv%2===1);}
+function isSolved(){for(let i=0;i<tiles.length-1;i++)if(tiles[i]!==i+1)return false;return true;}
+function progress(){let ok=0;for(let i=0;i<tiles.length-1;i++)if(tiles[i]===i+1)ok++;return ok/(tiles.length-1);}
+function render(){
+  boardEl.style.gridTemplateColumns=`repeat(${N},1fr)`;
+  const cell=(N>=5?9:N>=4?11:14);
+  boardEl.querySelectorAll('.tile').forEach(t=>t.remove());
+  tiles.forEach((val,idx)=>{
+    const t=document.createElement('div');t.className='tile';
+    t.style.width=t.style.height=cell+'vh';
+    if(val===0){t.classList.add('empty');}
+    else{t.innerHTML=iconSVG(val)+`<div class="num">${val}</div>`;if(val===idx+1)t.classList.add('correct');t.onclick=()=>move(idx);}
+    boardEl.appendChild(t);
+  });
+}
+function move(idx){
+  const e=tiles.indexOf(0);const r1=Math.floor(idx/N),c1=idx%N,r2=Math.floor(e/N),c2=e%N;
+  if(Math.abs(r1-r2)+Math.abs(c1-c2)!==1)return;
+  [tiles[idx],tiles[e]]=[tiles[e],tiles[idx]];
+  moves++;movesEl.textContent=moves;SFX[1]();
+  if(!started){started=true;startTimer();}
+  render();
+  const p=progress();[.25,.5,.75].forEach(q=>{if(p>=q&&!quarterDone[q]){quarterDone[q]=true;SFX[3]();}});
+  if(isSolved())finish();
+}
+function moveByKey(dir){
+  const e=tiles.indexOf(0),r=Math.floor(e/N),c=e%N;let target=-1;
+  if(dir==='ArrowUp'&&r<N-1)target=e+N;
+  if(dir==='ArrowDown'&&r>0)target=e-N;
+  if(dir==='ArrowLeft'&&c<N-1)target=e+1;
+  if(dir==='ArrowRight'&&c>0)target=e-1;
+  if(target>=0)move(target);
+}
+function startTimer(){timer=setInterval(()=>{seconds++;const m=Math.floor(seconds/60),s=String(seconds%60).padStart(2,'0');timeEl.textContent=`${m}:${s}`;},1000);}
+function finish(){
+  clearInterval(timer);SFX[2]();
+  const m=Math.floor(seconds/60),s=String(seconds%60).padStart(2,'0');
+  winText.textContent=`Собрано за ${moves} ходов и ${m}:${s}`;
+  const prev=parseInt(localStorage.getItem(bestKey()));
+  if(!prev||moves<prev){localStorage.setItem(bestKey(),moves);setTimeout(()=>SFX[4](),900);winText.textContent+='  🏆 Новый рекорд!';}
+  showBest();winEl.classList.add('show');
+}
+document.getElementById('shuffle').onclick=()=>init(true);
+document.getElementById('again').onclick=()=>init(true);
+sizeSel.onchange=()=>init(true);
+document.getElementById('mute').onclick=e=>{muted=!muted;e.target.textContent=muted?'🔇 Звук: выкл':'🔊 Звук: вкл';if(!muted)SFX[1]();};
+document.addEventListener('keydown',ev=>{if(ev.key.startsWith('Arrow')){ev.preventDefault();moveByKey(ev.key);}});
+window.addEventListener('click',()=>{if(ac().resume)ac().resume();},{once:true});
+init(false);
+</script>
+</body>
+</html>
